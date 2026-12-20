@@ -11,7 +11,12 @@
 
 services:
   app:
-    build: .
+    build:
+      context: .
+      args:
+        # 国内服务器构建时在 .env 里设 PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+        PIP_TRUSTED_HOST: ${PIP_TRUSTED_HOST:-}
     container_name: ecommerce-analytics
     ports:
       - "8001:8001"
