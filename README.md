@@ -6,6 +6,20 @@
 
 **项目类型**：NL2SQL + 数据分析 Agent（基于 LLM 的智能数据分析平台）
 
+## 界面预览
+
+**分析工作台**：自然语言提问 → 口径澄清 → SQLAgent / AnalysisAgent / ReportAgent 三段协作。
+
+![分析工作台](docs/images/01-workbench.jpg)
+
+**取数结果**：受控计划生成 SQL 并执行，返回结构化表格，可直接核对口径。
+
+![取数结果](docs/images/02-result-table.jpg)
+
+**分析报告**：自动产出数据洞察与运营建议，并给出置信度与各 Agent 耗时。
+
+![分析报告](docs/images/03-report.jpg)
+
 ## 系统架构
 
 ### 整体架构图
