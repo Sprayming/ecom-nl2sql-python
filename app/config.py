@@ -36,6 +36,15 @@ class Settings(BaseSettings):
     llm_temperature: float = 0.05
     # 用 response_format=json_object 约束模型输出；不支持时自动回退普通模式
     llm_json_mode: bool = True
+    # 单次模型调用超时（秒）与 SDK 自动重试次数。
+    # openai SDK 默认重试 2 次，一次调用最坏会拖成 3×timeout；
+    # 这里默认不重试，失败由各 Agent 的规则兜底，避免整条链路无限拉长。
+    llm_timeout_seconds: float = 12.0
+    llm_max_retries: int = 0
+    # 一次多 Agent 分析的端到端预算（秒）。超预算直接返回可读错误，
+    # 而不是让手机浏览器先断连（iOS Safari 约 60 秒后只显示 Load failed），
+    # 因此默认值要明显小于 60 秒，给网络往返留出余量。
+    agent_deadline_seconds: float = 45.0
 
     # NL2SQL 执行护栏：结果行数上限 + 单条查询超时（秒）
     sql_max_rows: int = 200

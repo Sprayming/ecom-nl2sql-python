@@ -1,4 +1,5 @@
 from __future__ import annotations
+import asyncio
 import threading
 import time
 import uuid
@@ -9,17 +10,36 @@ from pydantic import Field
 from typing import Optional
 
 from app import llm_usage
+from app.config import settings
 from app.models import QueryRequest, SQLWriteRequest, SQLRollbackRequest
 from app.db.connection import execute_warehouse_sql
 from app.nlsql.sql_executor import (
     run_sql, run_write_sql, run_rollback_sql, SQLExecutionError,
 )
 from app.security.validators import sanitize_input, validate_question
-from app.security.error_handlers import ValidationError, DatabaseError, LLMError
+from app.security.error_handlers import AppError, ValidationError, DatabaseError, LLMError
 from app.auth.dependencies import get_current_user, get_current_user_optional, require_roles
 from app.auth.models import ROLE_OPERATOR, ROLE_ANALYST
 
 router = APIRouter(prefix="/api/query", tags=["Query"])
+
+# 编排器是进程级单例（共享 SharedMemory / 各 Agent 的 steps），
+# 把同步编排放进线程池后必须自己串行化，否则两次分析会互相污染结果。
+_orchestration_lock = threading.Lock()
+
+
+def _process_orchestration(question: str, confirm: Optional[str], actor: str) -> dict:
+    """在工作线程里跑一次完整编排。
+
+    编排内部是同步 LLM 调用 + SQLite + pandas；放在事件循环里会把整个进程卡住
+    （健康检查失败、其它请求全部排队），因此统一交给线程执行。
+    """
+    from app.agent.orchestrator import multi_agent_orchestrator
+
+    with _orchestration_lock:
+        return asyncio.run(
+            multi_agent_orchestrator.process(question, confirm=confirm, actor=actor)
+        )
 
 
 def _record_step(steps: list[dict], name: str, started: float, status: str = "ok",
@@ -437,8 +457,6 @@ async def rollback_sql(request: SQLRollbackRequest, user=Depends(get_current_use
 @router.post("/multi-agent", dependencies=[Depends(require_roles(ROLE_ANALYST))])
 async def multi_agent_query(request: QueryRequest, user=Depends(get_current_user_optional)):
     """多Agent协作查询接口"""
-    from app.agent.orchestrator import multi_agent_orchestrator
-
     start = time.perf_counter()
 
     try:
@@ -480,8 +498,21 @@ async def multi_agent_query(request: QueryRequest, user=Depends(get_current_user
                 payload["execution_mode"] = "multi-agent"
                 return payload
 
-        # 多Agent处理：confirm 为审批指纹时走「确认执行」分支
-        result = await multi_agent_orchestrator.process(question, confirm=request.confirm, actor=actor)
+        # 多Agent处理：confirm 为审批指纹时走「确认执行」分支。
+        # 编排是同步阻塞的，放线程里跑并给端到端预算：超预算返回可读超时错误，
+        # 不让手机浏览器先断连（iOS Safari 约 60 秒后只显示 Load failed）。
+        try:
+            result = await asyncio.wait_for(
+                asyncio.to_thread(_process_orchestration, question, request.confirm, actor),
+                timeout=settings.agent_deadline_seconds,
+            )
+        except asyncio.TimeoutError as exc:
+            logger.error("多Agent编排超时: 超过 {}s", settings.agent_deadline_seconds)
+            raise AppError(
+                f"分析耗时超过 {settings.agent_deadline_seconds:.0f} 秒，请稍后重试或缩小问题范围",
+                status_code=504,
+                error_code="AGENT_TIMEOUT",
+            ) from exc
 
         elapsed = (time.perf_counter() - start) * 1000
 
@@ -589,7 +620,7 @@ async def multi_agent_query(request: QueryRequest, user=Depends(get_current_user
             "execution_mode": "multi-agent"
         }
 
-    except (ValidationError, DatabaseError, LLMError):
+    except AppError:
         raise
     except Exception as e:
         logger.error("多Agent查询失败: {}", e)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from typing import Any, Dict, List
 
 from loguru import logger
@@ -44,7 +45,12 @@ def interpret(session: Session, catalog: Catalog = CATALOG) -> Decision:
             evidence={},
         )
 
-    client = OpenAI(api_key=settings.llm_api_key, base_url=settings.llm_base_url)
+    client = OpenAI(
+        api_key=settings.llm_api_key,
+        base_url=settings.llm_base_url,
+        timeout=settings.llm_timeout_seconds,
+        max_retries=settings.llm_max_retries,
+    )
     messages: List[Dict[str, Any]] = [
         {"role": "system", "content": load_resource("policy.txt")},
         {
@@ -61,7 +67,13 @@ def interpret(session: Session, catalog: Catalog = CATALOG) -> Decision:
         },
     ]
 
+    # 多轮纠错会成倍放大耗时：给整体预算，超预算就判为技术性失败交给上层提示重试，
+    # 避免模型反复输出不合法 JSON 时把请求拖到浏览器先断开。
+    budget = max(1.0, settings.agent_deadline_seconds * 0.45)
+    deadline = time.monotonic() + budget
     for attempt in range(_MAX_TOTAL_ROUNDS):
+        if time.monotonic() > deadline:
+            raise ValueError(f"规划耗时超过 {budget:.0f}s 预算")
         response = _create_completion(client, messages)
         message = response.choices[0].message
         content = message.content or ""

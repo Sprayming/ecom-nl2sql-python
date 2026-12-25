@@ -254,20 +254,38 @@ function handleRunFailure(error, fallbackNote) {
   notice(message);
 }
 
+// 浏览器等不到响应时只会抛 TypeError（Safari 上就是 "Load failed"），
+// 这里自己设上限并把网络层失败翻译成可读、可行动的说法。
+const REQUEST_TIMEOUT_MS = 75000;
+
 async function request(question, confirm) {
   const payload = {question};
   if (confirm) payload.confirm = confirm;
-  const response = await fetch('/api/query/multi-agent', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify(payload),
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  let response;
+  try {
+    response = await fetch('/api/query/multi-agent', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+  } catch (error) {
+    const aborted = error && error.name === 'AbortError';
+    throw new Error(aborted
+      ? '等待分析结果超时（超过 75 秒），请稍后重试或缩小问题范围。'
+      : '网络连接中断，未收到服务端响应（服务可能正在重启或链路超时），请稍后重试。');
+  } finally {
+    clearTimeout(timer);
+  }
   let data;
   try { data = await response.json(); } catch { data = {}; }
   if (!response.ok) {
-    const detail = typeof data.detail === 'string'
-      ? data.detail
-      : data.detail && (data.detail.message || data.detail.reason);
+    const detail = (typeof data.message === 'string' && data.message)
+      || (typeof data.detail === 'string' ? data.detail : '')
+      || (data.detail && (data.detail.message || data.detail.reason))
+      || '';
     const fallback = response.status === 401 ? '登录已过期，请重新登录。'
       : response.status === 403 ? '当前账号没有分析权限。'
       : '分析服务暂时不可用，请稍后重试。';

@@ -59,6 +59,7 @@ ERROR_CODES = {
     "INTERNAL_ERROR": "内部服务器错误",
     "RATE_LIMIT_EXCEEDED": "请求频率超限",
     "QUERY_FAILED": "查询失败",
+    "AGENT_TIMEOUT": "分析超时",
 }
 
 

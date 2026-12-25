@@ -35,6 +35,10 @@ services:
       - LLM_API_KEY=${LLM_API_KEY}
       - LLM_BASE_URL=${LLM_BASE_URL:-https://api.deepseek.com/v1}
       - LLM_MODEL=${LLM_MODEL:-deepseek-chat}
+      # 单次模型调用超时/重试 + 多 Agent 端到端预算（小于手机浏览器 60s 等待上限）
+      - LLM_TIMEOUT_SECONDS=${LLM_TIMEOUT_SECONDS:-12}
+      - LLM_MAX_RETRIES=${LLM_MAX_RETRIES:-0}
+      - AGENT_DEADLINE_SECONDS=${AGENT_DEADLINE_SECONDS:-45}
       # 生产务必覆盖；留空会导致鉴权异常
       - JWT_SECRET=${JWT_SECRET:-dev-only-change-me-before-production}
       - REDIS_URL=${REDIS_URL:-}

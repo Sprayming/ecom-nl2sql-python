@@ -163,7 +163,12 @@ def _agent_llm_json(system_prompt: str, user_prompt: str, *, switch: str = "ANAL
     if not settings.llm_api_key or os.getenv(switch, "1") == "0":
         raise RuntimeError(f"LLM 未启用（无 Key 或 {switch}=0）")
 
-    client = OpenAI(api_key=settings.llm_api_key, base_url=settings.llm_base_url)
+    client = OpenAI(
+        api_key=settings.llm_api_key,
+        base_url=settings.llm_base_url,
+        timeout=settings.llm_timeout_seconds,
+        max_retries=settings.llm_max_retries,
+    )
     kwargs: Dict[str, Any] = {}
     if settings.llm_json_mode:
         kwargs["response_format"] = {"type": "json_object"}
@@ -177,11 +182,18 @@ def _agent_llm_json(system_prompt: str, user_prompt: str, *, switch: str = "ANAL
             ],
             temperature=settings.llm_temperature,
             max_tokens=800,
-            timeout=15,
             **kwargs,
         )
-    except Exception:
+    except Exception as exc:
         if not kwargs:
+            record_llm_call("error", time.perf_counter() - started)
+            raise
+        # 只对「服务端不支持 response_format」回退重试；
+        # 超时/网络错误直接抛给调用方走规则兜底，否则一次失败会被放大成
+        # 2 次调用 × SDK 重试，整条链路必然超过浏览器等待上限。
+        text = str(exc).lower()
+        unsupported = "response_format" in text or "json mode" in text or "json_object" in text
+        if not unsupported:
             record_llm_call("error", time.perf_counter() - started)
             raise
         # 平台不支持 response_format 时，去掉该参数重试一次
@@ -194,7 +206,6 @@ def _agent_llm_json(system_prompt: str, user_prompt: str, *, switch: str = "ANAL
                 ],
                 temperature=settings.llm_temperature,
                 max_tokens=800,
-                timeout=15,
             )
         except Exception:
             record_llm_call("error", time.perf_counter() - started)
