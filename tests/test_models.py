@@ -33,20 +33,20 @@ class TestSQLResult:
     def test_valid_result(self):
         """测试有效结果"""
         result = SQLResult(
-            sql="SELECT * FROM drivers",
-            explanation="查询所有司机",
+            sql="SELECT * FROM buyers",
+            explanation="查询所有买家",
             data=[{"id": 1, "name": "张三"}],
             columns=["id", "name"]
         )
-        assert result.sql == "SELECT * FROM drivers"
-        assert result.explanation == "查询所有司机"
+        assert result.sql == "SELECT * FROM buyers"
+        assert result.explanation == "查询所有买家"
         assert len(result.data) == 1
     
     def test_empty_result(self):
         """测试空结果"""
         result = SQLResult(
-            sql="SELECT * FROM drivers",
-            explanation="查询所有司机"
+            sql="SELECT * FROM buyers",
+            explanation="查询所有买家"
         )
         assert result.data == []
         assert result.columns == []
@@ -58,7 +58,7 @@ class TestAnalysisResult:
         """测试有效分析结果"""
         result = AnalysisResult(
             question="测试问题",
-            sql="SELECT * FROM drivers",
+            sql="SELECT * FROM buyers",
             summary="分析摘要",
             insight="业务洞察",
             recommendation="建议",
@@ -74,7 +74,7 @@ class TestAnalysisResult:
         """测试默认值"""
         result = AnalysisResult(
             question="测试问题",
-            sql="SELECT * FROM drivers",
+            sql="SELECT * FROM buyers",
             summary="分析摘要",
             insight="业务洞察",
             recommendation="建议"
